@@ -1,145 +1,121 @@
 # duren (*work in progress*)
+The goal of this project is to build a cost-effective presence sensor for my house. It is designed to run on a battery for a long time, making low-power consumption and low maintenance a priority.
 
-A low-power, low-maintenance **presence sensor for the home**. Each sensor is a
-small battery-powered PIR node that reports "occupied" / "clear" to a gateway
-over ESP-NOW. The gateway publishes everything to MQTT with Home Assistant
-auto-discovery, so each sensor appears in Home Assistant as a device on its own.
+This project started as a thief detector for a farm, that version is in the [farm](https://github.com/aryadpram/duren/tree/farm) branch.
 
-> The project started as a farm intruder detector. That version is kept on the
-> [`farm`](https://github.com/aryadpram/duren/tree/farm) branch.
+**Note:** the new firmware compiles but has not been tested on real hardware yet.
 
-> **Status:** the firmware is new and has **not been tested on hardware yet**.
+## Features
+- Detects human movement using PIR sensors.
+- Runs on a battery, the ESP is completely off when there is no motion.
+- Shows up in Home Assistant by itself.
+- Designed for easy maintenance with minimal intervention.
+- and more as i continue to complete and refine this project
 
-## How it works
-
-```
- HC-SR501 PIR ──motion──▶ ESP-01 wakes ──ESP-NOW──▶ gateway (ESP8266) ──MQTT──▶ Home Assistant
-```
-
-- **The sensor node is fully unpowered while nothing moves.** The ESP's enable
-  pin (CH_PD) is held low. Only the PIR and the regulator draw current, about
-  70–100 µA in total.
-- When the PIR sees motion, its output turns the ESP on through a diode. The
-  firmware then holds itself on through GPIO0 (the "latch") and sends **MOTION**
-  to the gateway.
-- While the PIR output stays high, the ESP light-sleeps with its radio off.
-  The PIR output stays high while there is movement, plus its hold time.
-- When the PIR output falls, the ESP sends **CLEAR** and releases the latch,
-  which cuts its own power.
-- **No pairing:** the gateway uses a fixed MAC address (`firmware/include/protocol.h`).
-  The node finds the gateway's Wi-Fi channel automatically and remembers it.
-  New sensors appear in Home Assistant the first time they see motion.
-
-## Sensor node
-
-### Components
-- 1x ESP-01 or ESP-01S (see the modifications below)
+## Required Components
+### Hardware:
+- 1x ESP01S
 - 1x HC-SR501
-- 1x Li-ion 18650 + holder
-- 1x TP4056 USB-C module with protection (the 6-pin type with B+/B-/OUT+/OUT-)
-- 1x SS14 Schottky diode
-- 1x HT7333 (TO-92)
-- 3x 10 µF capacitor (0805). Using 100 µF for C2 is recommended, see below.
-- 2x 10 kΩ resistor (1206)
-- 2x 1 kΩ resistor (1206)
-- 1x toggle switch
-- 1x PCB (`hardware/`) and an enclosure
+- 1x Li-Ion 18650
+- 1x Battery Holder
+- 1x TP4056 (USB-C, with OUT+ and OUT- pins)
+- 1x Diode (SS14)
+- 1x HT7333 (TO92)
+- 3x 10 µF Capacitor (SMD 0805)
+- 2x 10 kΩ Resistor (SMD 1206)
+- 2x 1 kΩ Resistor (SMD 1206)
+- 1x Slide Switch (MSK-12D19)
+- 1x 2x4 Female Header (optional, so the ESP01S can be removed)
+- 1x 3D Printed Case (file we be made avalaible soon)
+- 1x PCB (file is avalaible in the hardware folder)
+- 1x Long O-ring
+- and more as i continue to complete and refine this project
+### Backend
+- 1x ESP8266 board for the receiver (I use the settings for a Wemos D1 Mini)
+- 1x USB charger for the receiver
+- MQTT broker (e.g., Mosquitto)
+### Front End
+- Home Assistant
 
-The schematic, PCB and Gerber files in `hardware/` are unchanged from the farm
-version (rev 1.2).
+## Installation & Setup
+### Hardware:
+All of the soldering is on the bottom side of the PCB. The battery holder covers everything, so it has to be the last one.
 
-### Modifications and checks (important)
-1. **CH_PD pull-up on ESP-01S modules.** Many ESP-01S boards have a pull-up of
-   about 12 kΩ on CH_PD. Against the 10 kΩ pull-down R4, it leaves CH_PD
-   floating around 1.5 V, so the ESP never turns off cleanly and the pair
-   wastes about 150 µA. Measure CH_PD to VCC on the bare module. If you find a
-   resistor, remove it, or use an original ESP-01.
-2. **Remove the blue LED on ESP-01S modules** (on GPIO2). It is tied to the
-   always-on 3.3 V rail and can leak current into the PIR / CH_PD path.
-3. **HC-SR501 at 3.3 V.** The board feeds 3.3 V into the PIR's H/COM jumper
-   pins to bypass its 5 V regulator. That hack depends on the board variant, so
-   check on your modules that the H pin connects to the 3.3 V rail. The jumper
-   ends up in **H (retrigger)** mode, which the firmware needs.
-4. **Bigger C2.** Wi-Fi transmit bursts can exceed what the HT7333 delivers.
-   Use 47–100 µF on the 3.3 V rail.
-5. **Flash the ESP-01 before soldering it** (or use a socket). TX/RX are not
-   broken out on the PCB.
+#### 1. Prepare the modules
+- ESP01S: some of them have a pull-up resistor (around 12 kΩ) on CH_PD. Measure between CH_PD and VCC, if there is one then remove it. If not, the ESP might never turn off.
+- ESP01S: remove the blue LED, it can leak current. If you use the older ESP01, remove the red power LED too because it is always on.
+- HC-SR501: remove the jumper cap. The PCB powers it with 3.3V from the H pin, so check that the H pin is connected to the 3.3V output of the regulator on the module. If it is not, this PCB won't work with that module.
+- Upload the sender code to the ESP01S now, the PCB has no pins for uploading (see Firmware).
 
-### HC-SR501 settings
-- **Jumper:** H (retrigger). This is already done by the PCB wiring.
-- **Time pot:** sets how long the PIR stays high after the last motion, which
-  is how long the room stays "occupied" after you leave. Fully counter-clockwise
-  gives about 3 s; turning it up gives fewer, longer events. 30 s – 2 min is a
-  good start for a room.
-- **Sensitivity pot:** range, up to about 7 m.
-
-### Battery life (estimate, to be measured)
-| | Current | Per day |
+#### 2. Solder the small components (bottom side)
+| Part | Value | Note |
 |---|---|---|
-| Idle (PIR + regulator + protection IC) | ~80 µA | ~2 mAh |
-| Occupied (ESP light-sleeping) | ~0.5–1 mA | ~1 mAh per hour of presence |
-| Each MOTION/CLEAR transmission | ~0.01 mAh | small |
+| R1 | 10 kΩ | |
+| R2 | 1 kΩ | The one closer to the ESP01S pins |
+| R3 | 1 kΩ | |
+| R4 | 10 kΩ | The one right next to R2, further from the ESP01S pins |
+| C1, C3 | 10 µF | |
+| C2 | 10 µF | 47 µF is better if you have it, WiFi needs a lot of current for a short time |
+| D1 | SS14 | The stripe faces away from the edge of the PCB |
 
-With about 2000 mAh usable from an 18650:
-- **Hallway, toilet or entrance** (a few minutes of presence a day): more than
-  1 year per charge.
-- **Living room** (several hours of presence a day): about 6–9 months.
+The R2 and R4 labels overlap on the PCB, so be careful not to swap them.
 
-**For truly zero maintenance**, leave the TP4056's USB-C plugged into any phone
-charger. The cell then works as a backup battery.
+#### 3. Solder the modules (top side)
+- HT7333 (PS1): follow the shape on the PCB and keep it as low as possible, the ESP01S sits on top of it.
+- Slide switch (SW1)
+- TP4056 (CH1): the USB port faces the outside of the PCB.
+- ESP01S (MCU1): the pins are next to the edge with the switch, the antenna points to the other edge.
+- HC-SR501 (SENSOR2): the white dome faces up. Solder both the VCC/OUT/GND pins and the H/COM/L pins.
 
-### Flashing
-Use an ESP-01 USB programmer with GPIO0 pulled to GND when it powers up, then:
+#### 4. Test before putting the battery
+- Check with a multimeter that 3.3V and GND are not shorted.
+- Plug in the USB and turn on the switch.
+- Measure the output of the HT7333, it should be around 3.3V.
+- Wait 1 minute for the PIR to warm up, then don't move in front of it.
+- Measure CH_PD, it should be close to 0V without motion. If it is around 1.5V, there is still a pull-up resistor on the ESP01S.
 
+#### 5. Solder the battery holder (bottom side)
+- \+ is on the HC-SR501 side, - is on the TP4056 side.
+- Cut the pins under the holder short so nothing touches it.
+- Unplug the USB, then put in the battery. Don't put it in backwards!
+- If it doesn't turn on, plug in the USB once to wake up the TP4056.
+
+#### 6. Adjust the HC-SR501
+- Time: how long it stays on after the last motion. 30 seconds to 2 minutes is good for a room.
+- Sensitivity: how far it can detect, up to around 7 meters.
+
+#### 7. Case
+- Print the case
+- Put o-ring on the edges
+- Assemble
+
+### Firmware
+There is only one code for both, `#define SENDER` in `firmware/src/main.cpp` chooses which one to use.
+
+Sender (ESP01S), connect GPIO0 to GND when uploading:
 ```bash
-cd firmware && pio run -e sensor -t upload
+cd firmware && pio run -e esp01 -t upload
 ```
+Receiver (Wemos D1 Mini), comment `#define SENDER` first:
+```bash
+cd firmware && pio run -e d1_mini -t upload
+```
+If you use an older ESP01 with 512 KB flash, change `esp01_1m` to `esp01` in `platformio.ini`.
 
-The build assumes 1 MB of flash (ESP-01S and newer ESP-01). For older 512 KB
-ESP-01 modules, set `board = esp01` under `[env:sensor]` in `platformio.ini`.
+### Backend
+- Change the MQTT parameters in `firmware/src/main.cpp`, then upload the receiver code. Don't push your password to GitHub.
+- Connect to the "Gateway Duren" WiFi from your phone and choose your home WiFi (2.4 GHz only).
+- Done, the sender finds the receiver by itself.
+### Front End
+- Add the MQTT integration in Home Assistant.
+- Move in front of the sensor, it will show up as "duren" followed by its ID.
 
-## Gateway
-
-Any ESP8266 board that stays powered works. The build is set up for a
-**Wemos D1 mini**; change `board` under `[env:gateway]` in `platformio.ini`
-for other boards.
-
-1. Copy `firmware/include/duren_config.example.h` to `firmware/include/duren_config.h` and
-   fill in your 2.4 GHz Wi-Fi and MQTT broker. The Mosquitto add-on of Home
-   Assistant works.
-2. Flash it:
-
-   ```bash
-   cd firmware && pio run -e gateway -t upload
-   ```
-
-3. Watch the serial monitor (`pio device monitor -e gateway`). It shows the
-   Wi-Fi channel and every message received.
-
-Keep the gateway within ESP-NOW range of the sensors. Indoors that is usually
-the whole house, but thick concrete walls can limit it.
-
-## Home Assistant
-
-Every sensor appears automatically as a device **"duren &lt;chip id&gt;"**, with:
-- **Occupancy** (binary sensor)
-- **Battery low** (diagnostic)
-- **Supply voltage** (diagnostic). Behind the 3.3 V regulator it only starts
-  to drop once the cell is nearly empty.
-- **Send attempts** (diagnostic). Higher numbers mean a weaker link to the gateway.
-
-A sensor shows as unavailable if it hasn't reported for 7 days (configurable
-in `duren_config.h`), or while the gateway is offline.
-
-MQTT topics: `duren/<chip id>/{occupancy,voltage,battery_low,attempts,availability}`
-and `duren/gateway/status`.
+## Battery Life
+This is only an estimate, I haven't measured it yet.
+- Hallway: around 1 year
+- Living room: around 6-9 months
+- If you leave the USB plugged in, there is no need to recharge.
 
 ## Limitations
-- **PIR detects motion, not stillness.** Someone sitting very still for longer
-  than the PIR hold time will read as "clear". A longer hold time helps.
-  Detecting people who sit still needs a mmWave radar (for example an LD2410),
-  which draws about 80 mA and therefore needs mains power. That goes against
-  this project's low-power goal.
-- **PIR sensors also react** to pets and to fast temperature changes, such as
-  sun on a surface or an AC vent.
-- **ESP-NOW messages are not encrypted or authenticated.**
+- PIR only detects movement, if you sit still for too long it will think that nobody is there.
+- Pets and sudden temperature changes can also trigger it.
