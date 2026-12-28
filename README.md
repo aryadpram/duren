@@ -95,6 +95,9 @@ Use an ESP-01 USB programmer with GPIO0 pulled to GND when it powers up, then:
 cd firmware && pio run -e sensor -t upload
 ```
 
+The build assumes 1 MB of flash (ESP-01S and newer ESP-01). For older 512 KB
+ESP-01 modules, set `board = esp01` under `[env:sensor]` in `platformio.ini`.
+
 ## Gateway
 
 Any ESP8266 board that stays powered works. The build is set up for a

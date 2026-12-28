@@ -8,8 +8,9 @@
 #define WIFI_SSID "your-wifi"
 #define WIFI_PASSWORD "your-wifi-password"
 
-// MQTT broker, e.g. the Mosquitto add-on of Home Assistant.
-#define MQTT_HOST "homeassistant.local"
+// MQTT broker, e.g. the Mosquitto add-on of Home Assistant. Use its IP address:
+// ".local" names may not resolve on the ESP8266.
+#define MQTT_HOST "192.168.1.10"
 #define MQTT_PORT 1883
 #define MQTT_USER ""
 #define MQTT_PASSWORD ""
